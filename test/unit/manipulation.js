@@ -2443,7 +2443,7 @@ asyncTest( "Sanitized HTML doesn't get unsanitized", function() {
 		counter = 0,
 		calls = [],
 		oldIos = /iphone os (?:8|9|10|11|12)_/i.test( navigator.userAgent ),
-		assertCount = oldIos ? 11 : 12,
+		assertCount = oldIos ? 12 : 13,
 		remaining = assertCount;
 
 	expect( assertCount );
@@ -2492,11 +2492,13 @@ asyncTest( "Sanitized HTML doesn't get unsanitized", function() {
 	testSanitized( "<img alt=\"<x\" title=\"\" src=\"/><img src=url404 onerror=xss(9)>\">" );
 	testSanitized( "<noscript/><img src=url404 onerror=xss(10)>" );
 
+	testSanitized( "<option><style></option></select><img src=url404 onerror=xss(11)></style>" );
+
 	// Support: iOS 8 - 12 only.
 	// Old iOS parses `<noembed>` tags differently, executing this code. This is no
 	// different to native behavior on that OS, though, so just accept it.
 	if ( !oldIos ) {
-		testSanitized( "<noembed><noembed/><img src=url404 onerror=xss(11)>" );
+		testSanitized( "<noembed><noembed/><img src=url404 onerror=xss(12)>" );
 	}
 });
 
@@ -2521,5 +2523,99 @@ test( "Self-closing tags are not expanded into closing tags (CVE-2020-11022)", f
 		div = jQuery("<div></div>").appendTo("#qunit-fixture").append( jQuery( html ) );
 		equal( div.find("b.unsanitized").length, 0,
 			"jQuery( html ): markup after <" + tag + "/> stays inside the <" + tag + "> element" );
+	});
+});
+
+asyncTest( "<option> and <optgroup> HTML can't escape a <select> wrapper (CVE-2020-11023)", function() {
+
+	var container,
+		counter = 0,
+		calls = [],
+		tags = [ "option", "optgroup" ],
+		methods = [ "html", "append", "prepend", "jQuery" ],
+		assertCount = tags.length * methods.length,
+		remaining = assertCount;
+
+	expect( assertCount );
+
+	Globals.register("xss");
+	window.xss = function( index ) {
+		calls.push( index );
+	};
+
+	container = jQuery("<div></div>");
+	container.appendTo("#qunit-fixture");
+
+	jQuery.each( tags, function( i, tag ) {
+		jQuery.each( methods, function( j, method ) {
+			var currCounter = counter++,
+				htmlString = "<" + tag + "><style></" + tag + "></select>" +
+					"<img src=url404 onerror=xss(" + currCounter + ")></style>",
+				div = jQuery("<div></div>").appendTo( container );
+
+			if ( method === "jQuery" ) {
+				div.append( jQuery( htmlString ) );
+			} else {
+				div[ method ]( htmlString );
+			}
+
+			setTimeout(function() {
+				ok( jQuery.inArray( currCounter, calls ) === -1,
+					"Insecure code wasn't executed, " + method + "(): " + htmlString );
+				if ( !--remaining ) {
+					start();
+				}
+			}, 1000 );
+		});
+	});
+});
+
+test( "<option> and <optgroup> are not wrapped in a <select> (CVE-2020-11023)", function() {
+
+	var tags = [ "option", "optgroup" ],
+		optionTest = document.createElement("div"),
+		methods = {
+			".html()": function( html ) {
+				return jQuery("<div></div>").appendTo("#qunit-fixture").html( html );
+			},
+			".append()": function( html ) {
+				return jQuery("<div></div>").appendTo("#qunit-fixture").append( html );
+			},
+			"jQuery( html )": function( html ) {
+				return jQuery("<div></div>").appendTo("#qunit-fixture").append( jQuery( html ) );
+			}
+		};
+
+	// Support: IE<=9
+	// IE <=9 drops <option> tags created outside of a select, so the wrapper stays there.
+	optionTest.innerHTML = "<option></option>";
+	if ( !optionTest.lastChild ) {
+		expect( 1 );
+		ok( true, "IE<=9 needs the <select> wrapper to create <option> elements" );
+		return;
+	}
+
+	expect( tags.length * 3 * 4 );
+
+	jQuery.each( tags, function( i, tag ) {
+		var rawText = "<" + tag + "><style></" + tag + "></select>" +
+				"<b class='unsanitized'>" + tag + "</b></style>",
+			breakOut = "<" + tag + ">x</" + tag + "></select><b class='escaped'>y</b>";
+
+		jQuery.each( methods, function( method, insert ) {
+			var div = insert( rawText );
+
+			equal( div.find("b.unsanitized").length, 0,
+				method + ": markup inside <style> is not parsed, input: " + rawText );
+			equal( div.children( tag ).children("style").length, 1,
+				method + ": <style> stays a raw-text child of the <" + tag + ">, input: " + rawText );
+
+			div = insert( breakOut );
+
+			equal( div.children( tag ).length, 1,
+				method + ": a stray </select> doesn't drop the <" + tag + ">, input: " + breakOut );
+			equal( div.children("b.escaped").length, 1,
+				method + ": markup after a stray </select> is kept in place, input: " + breakOut );
+		});
 	});
 });
