@@ -1103,6 +1103,33 @@ test("jQuery.extend(Object, Object)", function() {
 	deepEqual( options2, options2Copy, "Check if not modified: options2 must not be modified" );
 });
 
+test("jQuery.extend( ... ) __proto__ keys are skipped", function() {
+	expect( 3 );
+
+	var result;
+
+	// Each check removes what a polluting extend would leave behind, so a
+	// regression fails only its own assertion (an enumerable property on
+	// Object.prototype makes jQuery.isPlainObject reject every object)
+	jQuery.extend( true, {}, jQuery.parseJSON( "{\"a\": {\"__proto__\": {\"nestedDevMode\": true}}}" ) );
+	ok( !( "nestedDevMode" in {} ), "Object.prototype not polluted through a nested object" );
+	delete Object.prototype.nestedDevMode;
+
+	jQuery.fn.extend( true, {}, jQuery.parseJSON( "{\"__proto__\": {\"fnDevMode\": true}}" ) );
+	ok( !( "fnDevMode" in {} ), "Object.prototype not polluted through jQuery.fn.extend" );
+	delete Object.prototype.fnDevMode;
+
+	result = jQuery.extend( {}, jQuery.parseJSON( "{\"__proto__\": {\"shallowDevMode\": true}}" ) );
+	ok( !( "shallowDevMode" in result ), "Shallow extend does not replace the target's prototype" );
+});
+
+test("jQuery.extend( true, ... ) Object.prototype pollution", function() {
+	expect( 1 );
+
+	jQuery.extend( true, {}, jQuery.parseJSON( "{\"__proto__\": {\"devMode\": true}}" ) );
+	ok( !( "devMode" in {} ), "Object.prototype not polluted" );
+});
+
 test("jQuery.each(Object,Function)", function() {
 	expect( 23 );
 
